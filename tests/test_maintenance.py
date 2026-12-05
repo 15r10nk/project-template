@@ -19,6 +19,10 @@ def test_weekly_commits_each_changed_step(
     steps = workflow["jobs"]["weekly-update"]["steps"]
     # Valid Python can contain Cog's closing delimiter in nested type hints.
     (project / "nested.py").write_text("x: list[tuple[tuple[int, ...]]] = []\n")
+    # Python files are excluded even when they contain an opening Cog marker.
+    (project / "ignored.py").write_text(
+        "# [[[cog\n# raise RuntimeError('Do not process Python')\n# ]]]\n# [[[end]]]\n"
+    )
     if has_cog:
         (project / "cog example.md").write_text(
             "[[[cog\nprint('example')\n]]]\n[[[end]]]\n"

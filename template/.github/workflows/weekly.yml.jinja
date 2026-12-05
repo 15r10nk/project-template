@@ -43,7 +43,7 @@ jobs:
 
     - name: Run cog update
       run: |
-{% raw %}        mapfile -d '' cog_files < <(git grep -Ilz -F '[[[cog' -- '*.py' '*.md')
+{% raw %}        mapfile -d '' cog_files < <(git grep -Ilz -F '[[[cog' -- '*.md')
         if ((${#cog_files[@]})); then
           uv run --group cog cog -r "${cog_files[@]}"
         fi
