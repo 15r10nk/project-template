@@ -10,12 +10,23 @@ import yaml
     not shutil.which("bash"), reason="The maintenance workflow runs in bash"
 )
 @pytest.mark.parametrize("changes", [False, True], ids=["no-changes", "changes"])
+@pytest.mark.parametrize("has_cog", [False, True], ids=["no-cog", "cog"])
 def test_weekly_commits_each_changed_step(
-    changes, render_project, tmp_path, run_command
+    changes, has_cog, render_project, tmp_path, run_command
 ):
     project = render_project({"github_user": "test"}, skip_tasks=True)
     workflow = yaml.safe_load((project / ".github/workflows/weekly.yml").read_text())
     steps = workflow["jobs"]["weekly-update"]["steps"]
+    # Valid Python can contain Cog's closing delimiter in nested type hints.
+    (project / "nested.py").write_text("x: list[tuple[tuple[int, ...]]] = []\n")
+    # Python files are excluded even when they contain an opening Cog marker.
+    (project / "ignored.py").write_text(
+        "# [[[cog\n# raise RuntimeError('Do not process Python')\n# ]]]\n# [[[end]]]\n"
+    )
+    if has_cog:
+        (project / "cog example.md").write_text(
+            "[[[cog\nprint('example')\n]]]\n[[[end]]]\n"
+        )
     run_command(project, "git", "init", "--initial-branch=main")
     run_command(project, "git", "add", "--all")
     run_command(
@@ -33,8 +44,13 @@ def test_weekly_commits_each_changed_step(
     mocks.mkdir()
     for name, body in {
         "uv": """
-if test "$TEST_CHANGES" = 1; then
-  printf '\\ncog update\\n' >> README.md
+if test "$1" = run; then
+  printf '%s\\n' "$@" >> "$COG_CAPTURE"
+  for file in "$@"; do
+    if test "$TEST_CHANGES" = 1 && test "$file" = './cog example.md'; then
+      printf '\\ncog update\\n' >> "$file"
+    fi
+  done
 fi
 """,
         "uvx": """
@@ -64,6 +80,8 @@ fi
                 "PATH": str(mocks) + os.pathsep + os.environ["PATH"],
                 "TEST_CHANGES": str(int(changes)),
                 "CAPTURE": str(commands),
+                "COG_CAPTURE": str(tmp_path / "cog-commands"),
+                "GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"),
             },
             capture_output=True,
             text=True,
@@ -74,6 +92,24 @@ fi
     assert "--from copier>=9.10,<10 copier update --defaults --trust" in calls
     assert "prek update" in calls
     assert "prek run --all-files" in calls
+    expected_cog_args = [
+        "run",
+        "--group",
+        "cog",
+        "cog",
+        "-r",
+        "./.github/pull_request_template.md",
+        "./CHANGELOG.md",
+        "./CONTRIBUTING.md",
+        "./README.md",
+    ]
+    if has_cog:
+        expected_cog_args.append("./cog example.md")
+    assert (tmp_path / "cog-commands").read_text().splitlines() == expected_cog_args
+    action_update = next(
+        step for step in steps if step["name"] == "Update GitHub Actions"
+    )
+    assert action_update["env"]["GITHUB_TOKEN"] == "${{github.token}}"
     subjects = run_command(
         project, "git", "log", "--reverse", "--format=%s"
     ).splitlines()
@@ -81,9 +117,10 @@ fi
     if changes:
         expected += [
             "chore: update Copier template",
-            "chore: regenerate cog content",
-            "chore: update GitHub Actions",
         ]
+        if has_cog:
+            expected.append("chore: regenerate cog content")
+        expected.append("chore: update GitHub Actions")
         expected.append("chore: update hook revisions")
         expected.append("style: apply formatting hooks")
     assert subjects == expected
