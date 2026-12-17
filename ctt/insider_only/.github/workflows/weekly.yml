@@ -43,11 +43,10 @@ jobs:
         fi
 
     - name: Run cog update
+      shell: bash
       run: |
-        mapfile -d '' cog_files < <(git grep -Ilz -F '[[[cog' -- '*.md')
-        if ((${#cog_files[@]})); then
-          uv run --group cog cog -r "${cog_files[@]}"
-        fi
+        git ls-files -z --format='./%(path)' -- '*.md' |
+          xargs -0 -r uv run --group cog cog -r
         git add --all
         if ! git diff --cached --quiet; then
           git commit -m 'chore: regenerate cog content'

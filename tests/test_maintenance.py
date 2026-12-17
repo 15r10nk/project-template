@@ -46,9 +46,11 @@ def test_weekly_commits_each_changed_step(
         "uv": """
 if test "$1" = run; then
   printf '%s\\n' "$@" >> "$COG_CAPTURE"
-  if test "$TEST_CHANGES" = 1; then
-    printf '\\ncog update\\n' >> README.md
-  fi
+  for file in "$@"; do
+    if test "$TEST_CHANGES" = 1 && test "$file" = './cog example.md'; then
+      printf '\\ncog update\\n' >> "$file"
+    fi
+  done
 fi
 """,
         "uvx": """
@@ -90,18 +92,20 @@ fi
     assert "--from copier>=9.10,<10 copier update --defaults --trust" in calls
     assert "prek update" in calls
     assert "prek run --all-files" in calls
-    cog_commands = tmp_path / "cog-commands"
+    expected_cog_args = [
+        "run",
+        "--group",
+        "cog",
+        "cog",
+        "-r",
+        "./.github/pull_request_template.md",
+        "./CHANGELOG.md",
+        "./CONTRIBUTING.md",
+        "./README.md",
+    ]
     if has_cog:
-        assert cog_commands.read_text().splitlines() == [
-            "run",
-            "--group",
-            "cog",
-            "cog",
-            "-r",
-            "cog example.md",
-        ]
-    else:
-        assert not cog_commands.exists()
+        expected_cog_args.append("./cog example.md")
+    assert (tmp_path / "cog-commands").read_text().splitlines() == expected_cog_args
     action_update = next(
         step for step in steps if step["name"] == "Update GitHub Actions"
     )
