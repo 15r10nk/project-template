@@ -73,7 +73,7 @@ insider_only:
 use_mkdocs:
   type: bool
   help: use and deploy documentation with mkdocs
-  default: true
+  default: false
 
 python_versions:
   type: yaml
